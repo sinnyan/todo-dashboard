@@ -61,13 +61,37 @@
   dialog p { overflow-wrap: anywhere; }
   dialog form { margin-top: 20px; display: flex; gap: 8px; justify-content: flex-end; }
   dialog button.danger { background: #942d2d; border-color: #942d2d; color: white; }
-  @media (max-width: 500px) { main { padding: 25px 12px; } .panel { padding: 14px; } .task { gap: 8px; } }
+  @media (max-width: 500px) {
+    main { padding: 12px 12px 24px; }
+    .header { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 3px 8px; align-items: start; }
+    .header-title { grid-area: 1 / 1; min-width: 0; }
+    .header h1 { margin: 0; font-size: clamp(22px, 6vw, 26px); line-height: 1.2; }
+    .header .source { font-size: 12px; }
+    .header .source a { display: inline-block; margin-top: 3px; }
+    .header-status { display: contents; }
+    .header .badge { grid-area: 1 / 2; justify-self: end; padding: 5px 8px; font-size: 12px; white-space: nowrap; }
+    .header .message { grid-area: 2 / 1 / 3 / -1; justify-self: end; text-align: end; font-size: 12px; }
+    .panel { margin-top: 14px; padding: 14px; }
+    .connection-form, .connection-actions, .task { gap: 8px; }
+    .connection-field { display: grid; flex-basis: 100%; grid-template-columns: 90px minmax(0, 1fr); }
+    .connection-field > span { white-space: nowrap; }
+    .status-counts {
+      flex-wrap: nowrap;
+      justify-content: space-between;
+      gap: 6px;
+      margin-top: 8px;
+      overflow-x: auto;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .status-counts .count-unit { display: none; }
+  }
 </style>
 </head>
 <body>
 <main>
   <header class="header">
-    <div><h1>个人待办事项</h1><p class="source"><a id="source-link" hidden target="_blank" rel="noopener noreferrer">在 GitHub 查看数据和历史</a></p></div>
+    <div class="header-title"><h1>个人待办事项</h1><p class="source"><a id="source-link" hidden target="_blank" rel="noopener noreferrer">在 GitHub 查看数据和历史</a></p></div>
     <div class="header-status">
       <span class="badge" id="connection-state">未连接 GitHub</span>
       <p class="message" id="message" role="status" aria-live="polite"></p>
@@ -76,10 +100,10 @@
   <section class="panel" id="connection" aria-labelledby="connection-title">
     <h2 class="connection-title" id="connection-title">连接 GitHub</h2>
     <form class="connection-form" id="connection-form">
-      <label class="connection-field" for="repository">仓库
+      <label class="connection-field" for="repository"><span>仓库</span>
         <input id="repository" name="username" type="text" placeholder="用户名/仓库名" value="" autocomplete="username" autocapitalize="off" spellcheck="false" required>
       </label>
-      <label class="connection-field" for="token">GitHub 令牌
+      <label class="connection-field" for="token"><span>GitHub 令牌</span>
         <input id="token" name="password" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required>
       </label>
       <div class="connection-actions">
@@ -301,7 +325,11 @@
       for (const status of taskStatuses) {
         const total = document.createElement('li');
         total.dataset.status = status;
-        total.textContent = status + ' ' + items.filter(item => item.status === status).length + ' 项';
+        total.textContent = status + ' ' + items.filter(item => item.status === status).length;
+        const unit = document.createElement('span');
+        unit.className = 'count-unit';
+        unit.textContent = ' 项';
+        total.append(unit);
         statusCounts.append(total);
       }
     }
@@ -487,7 +515,6 @@
     restoring = true;
     run(refreshDashboard);
   } else {
-    feedback('连接 GitHub 后即可读取、勾选和删除待办。');
     render();
   }
 </script>
