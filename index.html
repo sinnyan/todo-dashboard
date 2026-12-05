@@ -11,7 +11,7 @@
   *, *::before, *::after { box-sizing: border-box; }
   body { margin: 0; }
   main { max-width: 1000px; margin: auto; padding: 48px 24px; }
-  .header, .tools, .task, .connection-form { display: flex; align-items: center; gap: 12px; }
+  .header, .tools, .task, .connection-form, .connection-actions { display: flex; align-items: center; gap: 12px; }
   .header, .tools { justify-content: space-between; flex-wrap: wrap; }
   h1 { font-size: clamp(29px, 5vw, 45px); letter-spacing: -.05em; margin: 4px 0 8px; }
   p { margin: 0; }
@@ -24,6 +24,11 @@
   input[type=password], input[type=text], select, button { padding: 8px 12px; border: 1px solid #c9d6cb; border-radius: 8px; background: #fff; color: inherit; }
   input[type=password], input[type=text] { flex: 1 1 225px; min-width: 0; }
   .connection-field { display: flex; flex: 1 1 260px; align-items: center; gap: 8px; }
+  .connection-form input { width: 100%; }
+  .connection-actions { flex: 1 1 100%; flex-wrap: wrap; }
+  .remember { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+  .remember input { width: auto; accent-color: #285b42; }
+  [hidden] { display: none !important; }
   button { cursor: pointer; }
   button:disabled, input:disabled { cursor: default; opacity: .55; }
   button.primary { color: #fff; background: #285b42; border-color: #285b42; }
@@ -58,16 +63,24 @@
   </header>
   <section class="panel" id="connection" aria-labelledby="connection-title">
     <h2 class="connection-title" id="connection-title">连接 GitHub</h2>
-    <form class="connection-form" id="connection-form" autocomplete="off">
+    <form class="connection-form" id="connection-form">
       <label class="connection-field" for="repository">仓库
-        <input id="repository" type="text" placeholder="用户名/仓库名" value="" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+        <input id="repository" name="username" type="text" placeholder="用户名/仓库名" value="" autocomplete="username" autocapitalize="off" spellcheck="false" required>
       </label>
       <label class="connection-field" for="token">GitHub 令牌
-        <input id="token" type="password" autocomplete="off" spellcheck="false" required>
+        <input id="token" name="password" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required>
       </label>
-      <button class="primary" id="connect" type="submit">连接</button>
+      <div class="connection-actions">
+        <button class="primary" id="connect" type="submit">连接</button>
+        <button id="paste-token" type="button" hidden>粘贴令牌</button>
+        <button id="toggle-token" type="button">显示令牌</button>
+        <button id="use-saved-token" type="button" hidden>使用已保存令牌</button>
+      </div>
+      <label id="remember-label" class="remember" hidden>
+        <input id="remember-token" type="checkbox"> 由浏览器保存令牌
+      </label>
     </form>
-    <p class="help">在 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">GitHub 创建细粒度令牌</a>，只选择这个待办仓库，并将 Contents 设为 Read and write。令牌只保留在当前页面内存中。</p>
+    <p class="help">在 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">GitHub 创建细粒度令牌</a>，只选择这个待办仓库，并将 Contents 设为 Read and write。是否保存由浏览器的密码管理器决定。</p>
   </section>
   <section class="panel" aria-label="待办列表">
     <div class="tools">
@@ -104,11 +117,19 @@
   const connection = byId('connection');
   const repositoryInput = byId('repository');
   const tokenInput = byId('token');
+  const pasteToken = byId('paste-token');
+  const toggleToken = byId('toggle-token');
+  const savedToken = byId('use-saved-token');
+  const rememberToken = byId('remember-token');
+  const canManagePasswords = typeof PasswordCredential === 'function' && typeof navigator.credentials?.get === 'function' && typeof navigator.credentials?.store === 'function';
   const filter = byId('filter');
   const list = byId('list');
   const dialog = byId('delete-dialog');
   const linkedRepository = new URLSearchParams(location.hash.slice(1)).get('repo');
   if (linkedRepository && repositoryPattern.test(linkedRepository)) repositoryInput.value = linkedRepository;
+  pasteToken.hidden = typeof navigator.clipboard?.readText !== 'function';
+  savedToken.hidden = !canManagePasswords;
+  byId('remember-label').hidden = !canManagePasswords;
 
   function feedback(text, error = false) {
     const message = byId('message');
@@ -231,6 +252,10 @@
     byId('connect').disabled = busy;
     repositoryInput.disabled = busy;
     tokenInput.disabled = busy;
+    pasteToken.disabled = busy;
+    toggleToken.disabled = busy;
+    savedToken.disabled = busy;
+    rememberToken.disabled = busy;
     byId('refresh').disabled = !accessToken || busy;
     const currentFilter = filter.value;
     const visible = items.filter(item => currentFilter === 'all' || (item.status === '已完成') === (currentFilter === 'done'));
@@ -282,23 +307,81 @@
     }
   }
 
-  byId('connection-form').addEventListener('submit', event => {
-    event.preventDefault();
-    if (busy || connection.hidden) return;
+  function selectedRepository() {
     const selectedRepository = repositoryInput.value.trim();
     if (!repositoryPattern.test(selectedRepository)) {
       feedback('请输入 GitHub 的仓库全名，例如 用户名/仓库名。', true);
-      return;
+      return '';
     }
+    return selectedRepository;
+  }
+
+  function showToken(visible) {
+    tokenInput.type = visible ? 'text' : 'password';
+    toggleToken.textContent = visible ? '隐藏令牌' : '显示令牌';
+  }
+
+  async function connectToRepository(repo, token, remember = false) {
+    ({ data: database } = await readDatabase(repo, token));
+    repository = repo;
+    accessToken = token;
+    connectionFailed = false;
+    if (remember) {
+      try {
+        await navigator.credentials.store(new PasswordCredential({ id: repo, password: token }));
+      } catch {
+        return '已从 GitHub 读取最新待办。浏览器未能保存令牌。';
+      }
+    }
+    return '已从 GitHub 读取最新待办。';
+  }
+
+  byId('connection-form').addEventListener('submit', event => {
+    event.preventDefault();
+    if (busy || connection.hidden) return;
+    const repo = selectedRepository();
     const candidate = tokenInput.value.trim();
+    if (!repo || !candidate) return;
+    const remember = canManagePasswords && rememberToken.checked;
     tokenInput.value = '';
-    if (!candidate) return;
+    showToken(false);
+    return run(() => connectToRepository(repo, candidate, remember));
+  });
+  toggleToken.addEventListener('click', () => {
+    showToken(tokenInput.type === 'password');
+    tokenInput.focus();
+  });
+  pasteToken.addEventListener('click', async () => {
+    try {
+      const pasted = (await navigator.clipboard.readText()).trim();
+      if (busy || connection.hidden) return;
+      if (!pasted) {
+        feedback('剪贴板没有文本，请先复制 GitHub 令牌。', true);
+        return;
+      }
+      tokenInput.value = pasted;
+      feedback('令牌已填入，请点「连接」。');
+    } catch {
+      feedback('浏览器不允许读取剪贴板。可点「显示令牌」后长按输入框粘贴。', true);
+    }
+  });
+  savedToken.addEventListener('click', () => {
+    if (busy || connection.hidden || !canManagePasswords) return;
+    const repo = selectedRepository();
+    if (!repo) return;
     return run(async () => {
-      ({ data: database } = await readDatabase(selectedRepository, candidate));
-      repository = selectedRepository;
-      accessToken = candidate;
-      connectionFailed = false;
-      return '已从 GitHub 读取最新待办。';
+      let credential;
+      try {
+        credential = await navigator.credentials.get({ password: true, mediation: 'required' });
+      } catch {
+        throw new Error('浏览器未能读取已保存令牌，请手动粘贴。');
+      }
+      if (credential?.type !== 'password' || credential.id.toLowerCase() !== repo.toLowerCase() || !credential.password) {
+        throw new Error('未选中这个仓库的令牌，请重试或手动粘贴。');
+      }
+      tokenInput.value = '';
+      showToken(false);
+      return connectToRepository(repo, credential.password);
     });
   });
   byId('refresh').addEventListener('click', () => run(async () => {
