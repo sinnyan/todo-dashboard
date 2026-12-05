@@ -42,8 +42,16 @@
   .task input { width: 21px; height: 21px; margin: 0 4px 0 0; flex: 0 0 auto; accent-color: #285b42; }
   .description { min-width: 0; flex: 1; overflow-wrap: anywhere; }
   .title { display: block; font-weight: 650; line-height: 1.45; }
-  .done .title { text-decoration: line-through; color: #526459; }
+  .done .description { text-decoration: line-through; color: #526459; }
   .meta { margin-top: 4px; line-height: 1.6; }
+  .task-actions { display: grid; flex: 0 0 auto; justify-items: center; gap: 2px; }
+  .task-status { width: 92px; padding: 5px 7px; font-size: 13px; font-weight: 650; }
+  [data-status="未开始"], .task-status option[value="未开始"] { color: #5b625e; }
+  [data-status="进行中"], .task-status option[value="进行中"] { color: #236742; }
+  [data-status="有问题"], .task-status option[value="有问题"] { color: #a12c32; }
+  [data-status="已完成"], .task-status option[value="已完成"] { color: #526459; }
+  .done .task-status { text-decoration: line-through; }
+  .status-counts { display: flex; flex-wrap: wrap; gap: 5px 16px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 13px; }
   .remove { border: 0; background: transparent; color: #942d2d; }
   .empty { color: #526459; padding: 18px 0 5px; }
   dialog { width: min(390px, calc(100% - 32px)); padding: 21px; color: inherit; border: 1px solid #c9d6cb; border-radius: 15px; }
@@ -86,10 +94,11 @@
     <div class="tools">
       <strong id="count"></strong>
       <div>
-        <select id="filter" aria-label="筛选任务"><option value="all">全部任务</option><option value="open">待完成</option><option value="done">已完成</option></select>
+        <select id="filter" aria-label="按状态筛选"><option value="all">全部任务</option><option value="open">待完成</option></select>
         <button id="refresh" type="button" disabled>刷新</button>
       </div>
     </div>
+    <ul class="status-counts" id="status-counts" aria-label="按状态统计" hidden></ul>
     <p class="message" id="message" role="status" aria-live="polite"></p>
     <ul class="list" id="list"></ul>
   </section>
@@ -106,6 +115,7 @@
   'use strict';
   const branch = 'main';
   const filePath = 'data/todo.json';
+  const taskStatuses = ['未开始', '进行中', '有问题', '已完成'];
   const sessionKey = 'todo-dashboard.github-session';
   const repositoryPattern = /^[a-z\d][a-z\d-]*\/(?!\.{1,2}$)[a-z\d_.-]+$/i;
   let database = null;
@@ -125,6 +135,7 @@
   const rememberToken = byId('remember-token');
   const canManagePasswords = typeof PasswordCredential === 'function' && typeof navigator.credentials?.get === 'function' && typeof navigator.credentials?.store === 'function';
   const filter = byId('filter');
+  const statusCounts = byId('status-counts');
   const list = byId('list');
   const dialog = byId('delete-dialog');
   const linkedRepository = new URLSearchParams(location.hash.slice(1)).get('repo');
@@ -132,6 +143,14 @@
   pasteToken.hidden = typeof navigator.clipboard?.readText !== 'function';
   savedToken.hidden = !canManagePasswords;
   byId('remember-label').hidden = !canManagePasswords;
+  for (const status of taskStatuses) filter.append(statusOption(status));
+
+  function statusOption(status) {
+    const option = document.createElement('option');
+    option.value = status;
+    option.textContent = status;
+    return option;
+  }
 
   function readSession() {
     try {
@@ -205,7 +224,7 @@
     }
     for (const item of data.items) {
       if (!item || typeof item.id !== 'string' || !item.id || ids.has(item.id)
-          || typeof item.title !== 'string' || !['未开始', '进行中', '已完成'].includes(item.status)) {
+          || typeof item.title !== 'string' || !taskStatuses.includes(item.status)) {
         throw new Error('待办文件有重复编号或无效记录，请在 GitHub 核对。');
       }
       ids.add(item.id);
@@ -272,7 +291,17 @@
     sourceLink.hidden = !repository;
     if (repository) sourceLink.href = 'https://github.com/' + repository + '/blob/' + branch + '/' + filePath;
     const items = database?.items ?? [];
-    byId('count').textContent = database ? items.length + ' 项待办 · ' + items.filter(item => item.status === '已完成').length + ' 项完成' : '尚未读取待办';
+    byId('count').textContent = database ? items.length + ' 项待办' : '尚未读取待办';
+    statusCounts.hidden = !database;
+    statusCounts.replaceChildren();
+    if (database) {
+      for (const status of taskStatuses) {
+        const total = document.createElement('li');
+        total.dataset.status = status;
+        total.textContent = status + ' ' + items.filter(item => item.status === status).length + ' 项';
+        statusCounts.append(total);
+      }
+    }
     byId('connect').disabled = busy;
     repositoryInput.disabled = busy;
     tokenInput.disabled = busy;
@@ -282,7 +311,8 @@
     rememberToken.disabled = busy;
     byId('refresh').disabled = !accessToken || busy;
     const currentFilter = filter.value;
-    const visible = items.filter(item => currentFilter === 'all' || (item.status === '已完成') === (currentFilter === 'done'));
+    const visible = items.filter(item => currentFilter === 'all'
+      || (currentFilter === 'open' ? item.status !== '已完成' : item.status === currentFilter));
     list.replaceChildren();
     if (database && !visible.length) {
       const empty = document.createElement('li');
@@ -294,16 +324,15 @@
       const row = document.createElement('li');
       const done = item.status === '已完成';
       row.className = done ? 'task done' : 'task';
+      const saveStatus = status => run(async () => await changeItem(item.id, status)
+        ? '状态已保存到 GitHub。' : '已刷新，记录无需更新。');
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
       checkbox.checked = done;
       checkbox.disabled = !writable;
       checkbox.dataset.focus = 'check:' + item.id;
       checkbox.setAttribute('aria-label', (done ? '重新打开：' : '标为完成：') + item.title);
-      checkbox.addEventListener('change', () => {
-        const status = checkbox.checked ? '已完成' : '未开始';
-        run(async () => await changeItem(item.id, status) ? '已保存到 GitHub。' : '已刷新，记录无需更新。');
-      });
+      checkbox.addEventListener('change', () => saveStatus(checkbox.checked ? '已完成' : '未开始'));
       const description = document.createElement('div');
       description.className = 'description';
       const title = document.createElement('span');
@@ -311,8 +340,19 @@
       title.textContent = item.title;
       const meta = document.createElement('p');
       meta.className = 'meta';
-      meta.textContent = [item.status, item.category, item.priority, item.due ? '截止 ' + item.due : item.date, item.estimate > 0 ? item.estimate + ' 小时' : '', item.note].filter(Boolean).join(' · ');
+      meta.textContent = [item.category, item.priority, item.due ? '截止 ' + item.due : item.date, item.estimate > 0 ? item.estimate + ' 小时' : '', item.note].filter(Boolean).join(' · ');
       description.append(title, meta);
+      const actions = document.createElement('div');
+      actions.className = 'task-actions';
+      const statusSelect = document.createElement('select');
+      statusSelect.className = 'task-status';
+      statusSelect.dataset.status = item.status;
+      statusSelect.dataset.focus = 'status:' + item.id;
+      statusSelect.disabled = !writable;
+      statusSelect.setAttribute('aria-label', '状态：' + item.title);
+      for (const status of taskStatuses) statusSelect.append(statusOption(status));
+      statusSelect.value = item.status;
+      statusSelect.addEventListener('change', () => saveStatus(statusSelect.value));
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'remove';
@@ -326,7 +366,8 @@
         byId('delete-description').textContent = item.title;
         dialog.showModal();
       });
-      row.append(checkbox, description, remove);
+      actions.append(statusSelect, remove);
+      row.append(checkbox, description, actions);
       list.append(row);
     }
   }
