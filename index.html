@@ -13,6 +13,7 @@
   main { max-width: 1000px; margin: auto; padding: 48px 24px; }
   .header, .tools, .task, .connection-form, .connection-actions { display: flex; align-items: center; gap: 12px; }
   .header, .tools { justify-content: space-between; flex-wrap: wrap; }
+  .header-status { display: grid; justify-items: end; gap: 5px; max-width: min(100%, 340px); margin-inline-start: auto; text-align: end; }
   h1 { font-size: clamp(29px, 5vw, 45px); letter-spacing: -.05em; margin: 4px 0 8px; }
   p { margin: 0; }
   .source, .meta { color: #526459; font-size: 13px; }
@@ -34,9 +35,9 @@
   button.primary { color: #fff; background: #285b42; border-color: #285b42; }
   a { color: #285b42; text-underline-offset: .2em; }
   .help { margin-top: 10px; font-size: 13px; color: #526459; line-height: 1.65; }
-  .message { min-height: 1.5em; margin: 14px 0; font-size: 14px; color: #285b42; }
+  .message { font-size: 13px; line-height: 1.45; color: #285b42; overflow-wrap: anywhere; }
   .message.error { color: #942d2d; }
-  .list { margin: 0; padding: 0; list-style: none; }
+  .list { margin: 14px 0 0; padding: 0; list-style: none; }
   .task { border-top: 1px solid #d6e0d7; padding: 16px 0; }
   .task:last-child { padding-bottom: 3px; }
   .task input { width: 21px; height: 21px; margin: 0 4px 0 0; flex: 0 0 auto; accent-color: #285b42; }
@@ -67,7 +68,10 @@
 <main>
   <header class="header">
     <div><h1>个人待办事项</h1><p class="source"><a id="source-link" hidden target="_blank" rel="noopener noreferrer">在 GitHub 查看数据和历史</a></p></div>
-    <span class="badge" id="connection-state">未连接 GitHub</span>
+    <div class="header-status">
+      <span class="badge" id="connection-state">未连接 GitHub</span>
+      <p class="message" id="message" role="status" aria-live="polite"></p>
+    </div>
   </header>
   <section class="panel" id="connection" aria-labelledby="connection-title">
     <h2 class="connection-title" id="connection-title">连接 GitHub</h2>
@@ -99,7 +103,6 @@
       </div>
     </div>
     <ul class="status-counts" id="status-counts" aria-label="按状态统计" hidden></ul>
-    <p class="message" id="message" role="status" aria-live="polite"></p>
     <ul class="list" id="list"></ul>
   </section>
 </main>
