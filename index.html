@@ -109,7 +109,7 @@
   </header>
   <section class="panel" id="connection" aria-labelledby="connection-title">
     <h2 class="connection-title" id="connection-title">连接 GitHub</h2>
-    <form class="connection-form" id="connection-form">
+    <form class="connection-form" id="connection-form" novalidate>
       <label class="connection-field" for="repository"><span>仓库</span>
         <input id="repository" name="username" type="text" placeholder="用户名/仓库名" value="" autocomplete="username" autocapitalize="off" spellcheck="false" required>
       </label>
@@ -132,7 +132,7 @@
         <input id="remember-token" type="checkbox" checked> 在此设备记住令牌
       </label>
     </form>
-    <p class="help">在 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">GitHub 创建细粒度令牌</a>，只选择这个待办仓库，并将 Contents 设为 Read and write。勾选记住令牌后，同一浏览器重新打开也会自动连接。</p>
+    <p class="help">在 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">GitHub 创建细粒度令牌</a>，只选择这个待办仓库，并将 Contents 设为 Read and write。浏览器成功保存令牌后，重新打开网页会自动连接。</p>
   </section>
   <section class="panel" aria-label="待办列表">
     <div class="tools">
@@ -157,6 +157,7 @@
 <script>
   'use strict';
   const branch = 'main';
+  const defaultRepository = 'sinnyan/todo-db';
   const filePath = 'data/todo.json';
   const taskStatuses = ['未开始', '进行中', '有问题', '已完成'];
   const sessionKey = 'todo-dashboard.github-session';
@@ -184,7 +185,13 @@
   const rememberToken = byId('remember-token');
   const disconnect = byId('disconnect');
   const canManagePasswords = typeof PasswordCredential === 'function' && typeof navigator.credentials?.get === 'function' && typeof navigator.credentials?.store === 'function';
-  const canRememberDevice = typeof indexedDB !== 'undefined' && !!globalThis.crypto?.subtle;
+  const canRememberDevice = (() => {
+    try {
+      return !!globalThis.indexedDB && !!globalThis.crypto?.subtle;
+    } catch {
+      return false;
+    }
+  })();
   const filter = byId('filter');
   const statusCounts = byId('status-counts');
   const list = byId('list');
@@ -227,24 +234,49 @@
     }
   }
 
-  async function useCredentialsStore(mode, action) {
-    const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open(credentialsDatabase, 1);
-      request.onupgradeneeded = () => request.result.createObjectStore(credentialsStore);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-      request.onblocked = () => reject(new Error('浏览器暂时无法访问设备凭据。'));
+  function useCredentialsStore(mode, action) {
+    return new Promise((resolve, reject) => {
+      let db, transaction, finished = false;
+      const finish = (error, value) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        db?.close();
+        if (error) reject(error);
+        else resolve(value);
+      };
+      const unavailable = () => new Error('浏览器暂时无法访问设备凭据。');
+      const timer = setTimeout(() => {
+        try { transaction?.abort(); } catch { /* The transaction already ended. */ }
+        finish(unavailable());
+      }, 1800);
+      try {
+        const open = indexedDB.open(credentialsDatabase, 1);
+        open.onupgradeneeded = () => {
+          if (finished) open.transaction.abort();
+          else open.result.createObjectStore(credentialsStore);
+        };
+        open.onsuccess = () => {
+          db = open.result;
+          if (finished) {
+            db.close();
+            return;
+          }
+          try {
+            transaction = db.transaction(credentialsStore, mode);
+            const request = action(transaction.objectStore(credentialsStore));
+            transaction.oncomplete = () => finish(null, request.result);
+            transaction.onabort = () => finish(transaction.error || unavailable());
+          } catch (error) {
+            finish(error);
+          }
+        };
+        open.onerror = () => finish(open.error || unavailable());
+        open.onblocked = () => finish(unavailable());
+      } catch (error) {
+        finish(error);
+      }
     });
-    try {
-      return await new Promise((resolve, reject) => {
-        const transaction = db.transaction(credentialsStore, mode);
-        const request = action(transaction.objectStore(credentialsStore));
-        transaction.oncomplete = () => resolve(request.result);
-        transaction.onabort = () => reject(transaction.error);
-      });
-    } finally {
-      db.close();
-    }
   }
 
   async function saveDeviceSession(repo, token) {
@@ -284,7 +316,9 @@
   async function github(repo, token, body) {
     const endpoint = 'https://api.github.com/repos/' + repo + '/contents/' + filePath;
     const headers = { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + token, 'X-GitHub-Api-Version': '2026-03-10' };
-    const request = { headers, cache: 'no-store', credentials: 'omit', redirect: 'error' };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    const request = { headers, cache: 'no-store', credentials: 'omit', redirect: 'error', signal: controller.signal };
     let response;
     try {
       if (body) {
@@ -294,13 +328,22 @@
         response = await fetch(endpoint + '?ref=' + branch, request);
       }
     } catch {
-      const error = new Error('暂时无法访问 GitHub，请检查网络后重试。');
+      const error = new Error(controller.signal.aborted
+        ? '连接 GitHub 超时，请重试。若在 App 内打开，可改用 Safari 测试。'
+        : '浏览器无法请求 GitHub。请检查网络；若在 App 内打开，可改用 Safari 测试。');
       error.connectionFailed = true;
       throw error;
+    } finally {
+      clearTimeout(timer);
     }
     if (!response.ok) {
       const permissions = [401, 403, 404].includes(response.status);
-      const error = new Error(permissions ? 'GitHub 未授权此次操作。请检查令牌是否有效，以及它在此仓库上的 Contents 权限。' : 'GitHub 暂时无法完成此次操作，请刷新后重试。');
+      const message = {
+        401: 'GitHub 拒绝了令牌（401）。请检查是否粘贴完整，或令牌是否已过期。',
+        403: 'GitHub 拒绝了操作（403）。请检查令牌对这个仓库的 Contents 权限。',
+        404: '找不到待办文件（404）。请检查仓库名，以及令牌是否授权访问此私有仓库。'
+      }[response.status];
+      const error = new Error(message || 'GitHub 请求失败（' + response.status + '），请刷新后重试。');
       error.status = response.status;
       error.connectionFailed = permissions || response.status === 429 || response.status >= 500;
       throw error;
@@ -510,18 +553,26 @@
     feedback('令牌已填入，请点「连接」。');
   }
 
+  function cleanToken(value) {
+    return value.replace(/[\s\u200B-\u200D\u2060\uFEFF]+/g, '');
+  }
+
   async function connectToRepository(repo, token) {
     ({ data: database } = await readDatabase(repo, token));
     repository = repo;
     accessToken = token;
     connectionFailed = false;
+    tokenInput.value = '';
+    showToken(false);
+    showPastePanel(false);
     saveSession();
+    render();
     if (canRememberDevice) {
       try {
         if (rememberToken.checked) await saveDeviceSession(repo, token);
         else await forgetDeviceSession();
       } catch {
-        return '已连接 GitHub。设备无法更新已保存的令牌。';
+        return '已连接 GitHub。当前浏览器无法更新已保存的令牌，重新打开可能需要输入。';
       }
     }
     return '已从 GitHub 读取最新待办。';
@@ -531,9 +582,13 @@
     event.preventDefault();
     if (busy || connection.hidden) return;
     const repo = selectedRepository();
-    const candidate = tokenInput.value.trim();
-    if (!repo || !candidate) return;
-    tokenInput.value = '';
+    if (!repo) return;
+    const candidate = cleanToken((pastePanel.hidden ? '' : pasteText.value) || tokenInput.value);
+    if (!candidate || !/^[!-~]+$/.test(candidate)) {
+      feedback('请粘贴完整的 GitHub 令牌，再点「连接」。', true);
+      return;
+    }
+    tokenInput.value = candidate;
     showToken(false);
     showPastePanel(false);
     return run(() => connectToRepository(repo, candidate));
@@ -624,6 +679,7 @@
   run(async () => {
     const session = readSession() ?? await readDeviceSession();
     if (!session) {
+      if (!repositoryInput.value) repositoryInput.value = defaultRepository;
       restoring = false;
       return '';
     }
