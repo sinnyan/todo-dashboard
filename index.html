@@ -169,6 +169,7 @@
   let repository = '';
   let accessToken = '';
   let connectionFailed = false;
+  let useXHR = false;
   let restoring = false;
   let busy = false;
   let pendingDeletion = null;
@@ -313,19 +314,47 @@
     message.classList.toggle('error', error);
   }
 
+  function githubXHR(url, headers, body) {
+    return new Promise((resolve, reject) => {
+      const request = new XMLHttpRequest();
+      request.open(body ? 'PUT' : 'GET', url);
+      request.timeout = 12000;
+      request.responseType = 'json';
+      for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value);
+      request.onload = () => resolve({
+        ok: request.status >= 200 && request.status < 300,
+        status: request.status,
+        json: () => request.response
+      });
+      request.onerror = request.ontimeout = () => reject(new Error('浏览器无法请求 GitHub。'));
+      request.send(body);
+    });
+  }
+
   async function github(repo, token, body) {
     const endpoint = 'https://api.github.com/repos/' + repo + '/contents/' + filePath;
     const headers = { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + token, 'X-GitHub-Api-Version': '2026-03-10' };
+    const url = body ? endpoint : endpoint + '?ref=' + branch;
+    const payload = body ? JSON.stringify(body) : undefined;
+    if (payload) headers['Content-Type'] = 'application/json';
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 12000);
     const request = { headers, cache: 'no-store', credentials: 'omit', redirect: 'error', signal: controller.signal };
     let response;
     try {
-      if (body) {
-        headers['Content-Type'] = 'application/json';
-        response = await fetch(endpoint, { ...request, method: 'PUT', body: JSON.stringify(body) });
+      if (useXHR) {
+        response = await githubXHR(payload ? url : url + '&_=' + Date.now(), headers, payload);
       } else {
-        response = await fetch(endpoint + '?ref=' + branch, request);
+        response = await fetch(url, payload ? { ...request, method: 'PUT', body: payload } : request);
+        if (!payload && response.status === 401 && /iPhone|iPad|iPod/i.test(navigator.userAgent)
+            && typeof XMLHttpRequest === 'function') {
+          // A read-only retry allows an iOS WebView to use the other browser request implementation.
+          const retry = await githubXHR(url + '&_=' + Date.now(), headers).catch(() => null);
+          if (retry?.ok) {
+            useXHR = true;
+            response = retry;
+          }
+        }
       }
     } catch {
       const error = new Error(controller.signal.aborted
@@ -339,7 +368,7 @@
     if (!response.ok) {
       const permissions = [401, 403, 404].includes(response.status);
       const message = {
-        401: 'GitHub 拒绝了令牌（401）。请检查是否粘贴完整，或令牌是否已过期。',
+        401: 'GitHub 拒绝了令牌（401）。如果同一令牌在其他浏览器可用，请从 App 的分享菜单复制网页地址，再粘贴到独立 Safari 中打开。',
         403: 'GitHub 拒绝了操作（403）。请检查令牌对这个仓库的 Contents 权限。',
         404: '找不到待办文件（404）。请检查仓库名，以及令牌是否授权访问此私有仓库。'
       }[response.status];
@@ -554,7 +583,7 @@
   }
 
   function cleanToken(value) {
-    return value.replace(/[\s\u200B-\u200D\u2060\uFEFF]+/g, '');
+    return value.trim().replace(/^Bearer\s+/i, '').replace(/[\s\u200B-\u200D\u2060\uFEFF]+/g, '');
   }
 
   async function connectToRepository(repo, token) {
