@@ -31,7 +31,7 @@
   .connection-actions { flex: 1 1 100%; flex-wrap: wrap; }
   .paste-panel { flex: 1 1 100%; min-width: 0; }
   .paste-panel label { display: block; font-size: 13px; font-weight: 650; }
-  .paste-panel textarea { display: block; width: 100%; margin: 6px 0; padding: 8px; border: 1px solid #c9d6cb; border-radius: 8px; background: #fff; color: inherit; font: inherit; resize: vertical; }
+  .paste-panel textarea { display: block; width: 100%; margin: 6px 0; padding: 8px; border: 1px solid #c9d6cb; border-radius: 8px; background: #fff; color: inherit; font: inherit; resize: vertical; -webkit-text-security: disc; }
   .paste-panel .help { margin: 0 0 8px; }
   .remember { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
   .remember input { width: auto; accent-color: #285b42; }
@@ -124,9 +124,9 @@
       </div>
       <div id="paste-panel" class="paste-panel" hidden>
         <label for="paste-text">在这里粘贴令牌</label>
-        <textarea id="paste-text" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="paste-help"></textarea>
-        <p id="paste-help" class="help">点输入框，再用手机键盘的剪贴板粘贴。</p>
-        <button id="use-paste-text" type="button">填入令牌</button>
+        <textarea id="paste-text" rows="2" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="paste-help"></textarea>
+        <p id="paste-help" class="help">长按此框粘贴令牌，再点下方按钮直接连接。</p>
+        <button id="use-paste-text" type="button">用粘贴的令牌连接</button>
       </div>
       <label id="remember-label" class="remember" hidden>
         <input id="remember-token" type="checkbox" checked> 在此设备记住令牌
@@ -575,13 +575,6 @@
     else pasteText.value = '';
   }
 
-  function fillPastedToken(token) {
-    tokenInput.value = token;
-    showToken(false);
-    showPastePanel(false);
-    feedback('令牌已填入，请点「连接」。');
-  }
-
   function cleanToken(value) {
     return value.trim().replace(/^Bearer\s+/i, '').replace(/[\s\u200B-\u200D\u2060\uFEFF]+/g, '');
   }
@@ -607,20 +600,27 @@
     return '已从 GitHub 读取最新待办。';
   }
 
-  byId('connection-form').addEventListener('submit', event => {
-    event.preventDefault();
+  function submitToken(input) {
     if (busy || connection.hidden) return;
     const repo = selectedRepository();
     if (!repo) return;
-    const candidate = cleanToken((pastePanel.hidden ? '' : pasteText.value) || tokenInput.value);
+    const candidate = cleanToken(input.value);
     if (!candidate || !/^[!-~]+$/.test(candidate)) {
       feedback('请粘贴完整的 GitHub 令牌，再点「连接」。', true);
+      input.focus();
       return;
     }
-    tokenInput.value = candidate;
+    if (input === pasteText) {
+      tokenInput.value = '';
+      pasteText.value = '';
+    }
     showToken(false);
-    showPastePanel(false);
     return run(() => connectToRepository(repo, candidate));
+  }
+
+  byId('connection-form').addEventListener('submit', event => {
+    event.preventDefault();
+    return submitToken(pastePanel.hidden ? tokenInput : pasteText);
   });
   toggleToken.addEventListener('click', () => {
     showToken(tokenInput.type === 'password');
@@ -635,16 +635,12 @@
     showPastePanel(true);
     try {
       const pasted = (await navigator.clipboard?.readText())?.trim();
-      if (pasted && !busy && !connection.hidden && !pastePanel.hidden && !pasteText.value) fillPastedToken(pasted);
+      if (pasted && !busy && !connection.hidden && !pastePanel.hidden && !pasteText.value) pasteText.value = pasted;
     } catch {
       // Some mobile browsers only allow pasting into ordinary text controls.
     }
   });
-  usePasteText.addEventListener('click', () => {
-    const pasted = pasteText.value.trim();
-    if (pasted) fillPastedToken(pasted);
-    else pasteText.focus();
-  });
+  usePasteText.addEventListener('click', () => submitToken(pasteText));
   savedToken.addEventListener('click', () => {
     if (busy || connection.hidden || !canManagePasswords) return;
     const repo = selectedRepository();
