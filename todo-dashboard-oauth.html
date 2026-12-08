@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>个人待办事项</title>
+<style>
+  :root { color-scheme: light; font-family: "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; color: #23352e; background: #eff3ef; }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; }
+  main { max-width: 1000px; margin: auto; padding: 48px 24px; }
+  .header, .tools, .task { display: flex; align-items: center; gap: 12px; }
+  .header, .tools { justify-content: space-between; flex-wrap: wrap; }
+  .header-status { display: grid; justify-items: end; gap: 5px; max-width: min(100%, 340px); margin-inline-start: auto; text-align: end; }
+  h1 { font-size: clamp(29px, 5vw, 45px); letter-spacing: -.05em; margin: 4px 0 8px; }
+  p { margin: 0; }
+  .source, .meta { color: #526459; font-size: 13px; }
+  .badge { border-radius: 100px; background: #dce8df; color: #28523a; padding: 7px 12px; font-size: 13px; }
+  .connection-state { display: flex; align-items: center; gap: 5px; }
+  .disconnect { padding: 5px 8px; border: 0; background: transparent; color: #526459; font-size: 12px; white-space: nowrap; }
+  .panel { margin-top: 23px; padding: 17px 20px; border: 1px solid #d6e0d7; border-radius: 16px; background: #f9fbf8; }
+  .connection-title { margin: 0; font-size: 16px; }
+  input, select, button { font: inherit; }
+  input[type=password], input[type=text], select, button { padding: 8px 12px; border: 1px solid #c9d6cb; border-radius: 8px; background: #fff; color: inherit; }
+  [hidden] { display: none !important; }
+  button { cursor: pointer; }
+  button:disabled, input:disabled { cursor: default; opacity: .55; }
+  .github-login { display: inline-block; margin-top: 12px; padding: 8px 12px; border-radius: 8px; background: #285b42; color: #fff; text-decoration: none; }
+  button.primary { color: #fff; background: #285b42; border-color: #285b42; }
+  a { color: #285b42; text-underline-offset: .2em; }
+  .help { margin-top: 10px; font-size: 13px; color: #526459; line-height: 1.65; }
+  .message { font-size: 13px; line-height: 1.45; color: #285b42; overflow-wrap: anywhere; }
+  .message.error { color: #942d2d; }
+  .list { margin: 14px 0 0; padding: 0; list-style: none; }
+  .task { border-top: 1px solid #d6e0d7; padding: 16px 0; }
+  .task:last-child { padding-bottom: 3px; }
+  .task input { width: 21px; height: 21px; margin: 0 4px 0 0; flex: 0 0 auto; accent-color: #285b42; }
+  .description { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+  .title { display: block; font-weight: 650; line-height: 1.45; }
+  .done .description { text-decoration: line-through; color: #526459; }
+  .meta { margin-top: 4px; line-height: 1.6; }
+  .task-actions { display: grid; flex: 0 0 auto; justify-items: center; gap: 2px; }
+  .task-status { width: 92px; padding: 5px 7px; font-size: 13px; font-weight: 650; }
+  [data-status="未开始"], .task-status option[value="未开始"] { color: #5b625e; }
+  [data-status="进行中"], .task-status option[value="进行中"] { color: #236742; }
+  [data-status="有问题"], .task-status option[value="有问题"] { color: #a12c32; }
+  [data-status="已完成"], .task-status option[value="已完成"] { color: #526459; }
+  .done .task-status { text-decoration: line-through; }
+  .status-counts { display: flex; flex-wrap: wrap; gap: 5px 16px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 13px; }
+  .remove { border: 0; background: transparent; color: #942d2d; }
+  .empty { color: #526459; padding: 18px 0 5px; }
+  dialog { width: min(390px, calc(100% - 32px)); padding: 21px; color: inherit; border: 1px solid #c9d6cb; border-radius: 15px; }
+  dialog::backdrop { background: #14281e66; }
+  dialog h2 { margin: 0 0 12px; font-size: 21px; }
+  dialog p { overflow-wrap: anywhere; }
+  dialog form { margin-top: 20px; display: flex; gap: 8px; justify-content: flex-end; }
+  dialog button.danger { background: #942d2d; border-color: #942d2d; color: white; }
+  @media (max-width: 500px) {
+    main { padding: 12px 12px 24px; }
+    .header { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 3px 8px; align-items: start; }
+    .header-title { grid-area: 1 / 1; min-width: 0; }
+    .header h1 { margin: 0; font-size: clamp(22px, 6vw, 26px); line-height: 1.2; }
+    .header .source { font-size: 12px; }
+    .header .source a { display: inline-block; margin-top: 3px; }
+    .header-status { display: contents; }
+    .header .connection-state { grid-area: 1 / 2; justify-self: end; }
+    .header .badge { padding: 5px 8px; font-size: 12px; white-space: nowrap; }
+    .header .message { grid-area: 2 / 1 / 3 / -1; justify-self: end; text-align: end; font-size: 12px; }
+    .panel { margin-top: 14px; padding: 14px; }
+    .task { gap: 8px; }
+    .status-counts {
+      flex-wrap: nowrap;
+      justify-content: space-between;
+      gap: 6px;
+      margin-top: 8px;
+      overflow-x: auto;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .status-counts .count-unit { display: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header class="header">
+    <div class="header-title"><h1>个人待办事项</h1><p class="source"><a id="source-link" hidden target="_blank" rel="noopener noreferrer">在 GitHub 查看数据和历史</a></p></div>
+    <div class="header-status">
+      <div class="connection-state">
+        <span class="badge" id="connection-state">尚未登录</span>
+        <button class="disconnect" id="disconnect" type="button" aria-label="退出待办登录" hidden>退出</button>
+      </div>
+      <p class="message" id="message" role="status" aria-live="polite"></p>
+    </div>
+  </header>
+  <section class="panel" id="connection" aria-labelledby="connection-title">
+    <h2 class="connection-title" id="connection-title">登录个人待办</h2>
+    <a class="github-login" href="/auth/login">使用 GitHub 登录</a>
+    <p class="help">通过 GitHub 授权后，即可查看和修改你的私有待办。</p>
+  </section>
+  <section class="panel" aria-label="待办列表">
+    <div class="tools">
+      <strong id="count"></strong>
+      <div>
+        <select id="filter" aria-label="按状态筛选"><option value="all">全部任务</option><option value="open">待完成</option></select>
+        <button id="refresh" type="button" disabled>刷新</button>
+      </div>
+    </div>
+    <ul class="status-counts" id="status-counts" aria-label="按状态统计" hidden></ul>
+    <ul class="list" id="list"></ul>
+  </section>
+</main>
+<dialog id="delete-dialog" aria-labelledby="delete-title">
+  <h2 id="delete-title">删除这条待办？</h2>
+  <p id="delete-description"></p>
+  <form method="dialog">
+    <button value="cancel" autofocus>取消</button>
+    <button value="delete" class="danger">删除</button>
+  </form>
+</dialog>
+<script>
+  'use strict';
+  const branch = 'main';
+  const repository = 'sinnyan/todo-db';
+  const filePath = 'data/todo.json';
+  const taskStatuses = ['未开始', '进行中', '有问题', '已完成'];
+  let database = null;
+  let signedIn = false;
+  let restoring = false;
+  let busy = false;
+  let pendingDeletion = null;
+  const byId = id => document.getElementById(id);
+  const connection = byId('connection');
+  const disconnect = byId('disconnect');
+  const filter = byId('filter');
+  const statusCounts = byId('status-counts');
+  const list = byId('list');
+  const dialog = byId('delete-dialog');
+  for (const status of taskStatuses) filter.append(statusOption(status));
+
+  function statusOption(status) {
+    const option = document.createElement('option');
+    option.value = status;
+    option.textContent = status;
+    return option;
+  }
+
+  function feedback(text, error = false) {
+    const message = byId('message');
+    message.textContent = text;
+    message.classList.toggle('error', error);
+  }
+
+  async function dashboardRequest(path, options = {}) {
+    let response;
+    try {
+      response = await fetch(path, { ...options, cache: 'no-store', credentials: 'same-origin' });
+    } catch {
+      throw new Error('暂时无法访问待办服务，请重试。');
+    }
+    const result = await response.json();
+    if (response.status === 401) {
+      signedIn = false;
+      database = null;
+    }
+    if (!response.ok) throw new Error(result.error || '待办操作失败，请重试。');
+    return result;
+  }
+
+  async function changeItem(id, status) {
+    const result = await dashboardRequest('/api/todos', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, status })
+    });
+    database = result.database;
+    return result.changed;
+  }
+
+  async function run(action) {
+    if (busy) return;
+    const focus = document.activeElement?.dataset.focus;
+    busy = true;
+    render();
+    feedback('正在处理…');
+    try {
+      feedback(await action());
+    } catch (error) {
+      feedback(error.message || '操作没有完成，请重试。', true);
+    } finally {
+      busy = false;
+      render();
+      if (focus) Array.from(list.querySelectorAll('[data-focus]')).find(element => element.dataset.focus === focus)?.focus();
+    }
+  }
+
+  function render() {
+    const connected = signedIn;
+    const writable = connected && !busy;
+    connection.hidden = connected || restoring;
+    byId('connection-state').textContent = restoring ? '正在读取 GitHub' : connected ? 'GitHub 已连接' : '尚未登录';
+    const sourceLink = byId('source-link');
+    sourceLink.hidden = !repository;
+    if (repository) sourceLink.href = 'https://github.com/' + repository + '/blob/' + branch + '/' + filePath;
+    const items = database?.items ?? [];
+    byId('count').textContent = database ? items.length + ' 项待办' : '尚未读取待办';
+    statusCounts.hidden = !database;
+    statusCounts.replaceChildren();
+    if (database) {
+      for (const status of taskStatuses) {
+        const total = document.createElement('li');
+        total.dataset.status = status;
+        total.textContent = status + ' ' + items.filter(item => item.status === status).length;
+        const unit = document.createElement('span');
+        unit.className = 'count-unit';
+        unit.textContent = ' 项';
+        total.append(unit);
+        statusCounts.append(total);
+      }
+    }
+    disconnect.hidden = !signedIn;
+    disconnect.disabled = busy;
+    byId('refresh').disabled = !signedIn || busy;
+    const currentFilter = filter.value;
+    const visible = items.filter(item => currentFilter === 'all'
+      || (currentFilter === 'open' ? item.status !== '已完成' : item.status === currentFilter));
+    list.replaceChildren();
+    if (database && !visible.length) {
+      const empty = document.createElement('li');
+      empty.className = 'empty';
+      empty.textContent = currentFilter === 'all' ? '还没有待办事项。' : '没有符合筛选条件的待办。';
+      list.append(empty);
+    }
+    for (const item of visible) {
+      const row = document.createElement('li');
+      const done = item.status === '已完成';
+      row.className = done ? 'task done' : 'task';
+      const saveStatus = status => run(async () => await changeItem(item.id, status)
+        ? '状态已保存到 GitHub。' : '已刷新，记录无需更新。');
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = done;
+      checkbox.disabled = !writable;
+      checkbox.dataset.focus = 'check:' + item.id;
+      checkbox.setAttribute('aria-label', (done ? '重新打开：' : '标为完成：') + item.title);
+      checkbox.addEventListener('change', () => saveStatus(checkbox.checked ? '已完成' : '未开始'));
+      const description = document.createElement('div');
+      description.className = 'description';
+      const title = document.createElement('span');
+      title.className = 'title';
+      title.textContent = item.title;
+      const meta = document.createElement('p');
+      meta.className = 'meta';
+      meta.textContent = [item.category, item.priority, item.due ? '截止 ' + item.due : item.date, item.estimate > 0 ? item.estimate + ' 小时' : '', item.note].filter(Boolean).join(' · ');
+      description.append(title, meta);
+      const actions = document.createElement('div');
+      actions.className = 'task-actions';
+      const statusSelect = document.createElement('select');
+      statusSelect.className = 'task-status';
+      statusSelect.dataset.status = item.status;
+      statusSelect.dataset.focus = 'status:' + item.id;
+      statusSelect.disabled = !writable;
+      statusSelect.setAttribute('aria-label', '状态：' + item.title);
+      for (const status of taskStatuses) statusSelect.append(statusOption(status));
+      statusSelect.value = item.status;
+      statusSelect.addEventListener('change', () => saveStatus(statusSelect.value));
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'remove';
+      remove.textContent = '删除';
+      remove.disabled = !writable;
+      remove.dataset.focus = 'remove:' + item.id;
+      remove.setAttribute('aria-label', '删除：' + item.title);
+      remove.addEventListener('click', () => {
+        pendingDeletion = item.id;
+        dialog.returnValue = 'cancel';
+        byId('delete-description').textContent = item.title;
+        dialog.showModal();
+      });
+      actions.append(statusSelect, remove);
+      row.append(checkbox, description, actions);
+      list.append(row);
+    }
+  }
+
+  async function refreshDashboard() {
+    ({ database } = await dashboardRequest('/api/todos'));
+    signedIn = true;
+    return '已从 GitHub 读取最新待办。';
+  }
+
+  byId('refresh').addEventListener('click', () => run(refreshDashboard));
+  disconnect.addEventListener('click', () => run(async () => {
+    await dashboardRequest('/auth/logout', { method: 'POST' });
+    signedIn = false;
+    database = null;
+    return '已退出。';
+  }));
+  filter.addEventListener('change', render);
+  dialog.addEventListener('close', () => {
+    const id = pendingDeletion;
+    pendingDeletion = null;
+    if (dialog.returnValue === 'delete' && id) {
+      run(async () => await changeItem(id, null) ? '已从 GitHub 删除这条待办。' : '已刷新，这条待办已不存在。');
+    }
+  });
+  restoring = true;
+  run(async () => {
+    try {
+      const result = new URLSearchParams(location.search).get('login');
+      if (result) {
+        history.replaceState(null, '', '/');
+        return {
+          retry: '登录未完成，请在同一个浏览器里重新登录。',
+          denied: '这个 GitHub 账号没有访问待办的权限。',
+          unavailable: '暂时无法完成 GitHub 登录，请稍后重试。'
+        }[result] || '';
+      }
+      const resultSession = await dashboardRequest('/api/session');
+      return resultSession.signedIn ? refreshDashboard() : '';
+    } finally {
+      restoring = false;
+    }
+  });
+</script>
+</body>
+</html>
